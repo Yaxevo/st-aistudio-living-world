@@ -1,6 +1,6 @@
-# AI Studio Living World Bridge v2.0 (SillyTavern Extension)
+# AI Studio & Multi-AI Living World Bridge v2.1 (SillyTavern Extension)
 
-A zero-conflict, \$0-API SillyTavern extension that connects **SillyTavern** (Android Termux & Windows/Mac/Linux) with **Google AI Studio Web UI** — bringing free top-tier models, multimodal image/video analysis, live Google Search grounding, strict character knowledge boundaries, a Rumor Mill, Voice DNA, Canon Drift Audits, and Off-Screen Interludes directly into SillyTavern.
+A zero-conflict, \$0-API SillyTavern extension that bridges **SillyTavern** (Android Termux & Desktop) with **Google AI Studio, Gemini Web, Claude, ChatGPT, DeepSeek, Grok, Perplexity, Qwen, Mistral, or any Custom URL** — without ever disturbing your Custom Model / API inside SillyTavern.
 
 ---
 
