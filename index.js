@@ -18,6 +18,7 @@ import {
 import {
     buildSTWorldInfoExport,
     callOptionalFreeApi,
+    CANON_FANON_MODES,
     cleanAIStudioReply,
     DIRECTOR_PACING_CHIPS,
     EXTENSION_PROMPT_KEY,
@@ -742,7 +743,7 @@ function ensureModal() {
         <div id="ailw-modal" role="dialog" aria-modal="true">
             <div class="ailw-modal-header">
                 <div>
-                    <div class="ailw-modal-title">AI Studio &amp; Multi-AI Living World Bridge v2.1</div>
+                    <div class="ailw-modal-title">AI Studio &amp; Multi-AI Living World Bridge v2.2</div>
                     <div id="ailw-modal-subtitle" class="ailw-muted"></div>
                 </div>
                 <button type="button" class="ailw-btn ailw-btn-sm" id="ailw-modal-close"><i class="fa-solid fa-xmark"></i> Close</button>
@@ -1152,9 +1153,16 @@ function renderWorldTab(body) {
                 <h4>Strict Knowledge Boundary: ${esc(ch.name)}</h4>
                 <span class="ailw-pill ailw-pill-warn">${kb.hidden.length} secret event(s) protected</span>
             </div>
+            <div class="ailw-row">
+                <label class="ailw-muted">Canon / Fanon Blend:</label>
+                <select id="ailw-kb-cfmode" class="ailw-select grow">
+                    ${CANON_FANON_MODES.map((m) => `<option value="${esc(m.id)}" ${(profile.canonFanonMode || 'balanced') === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}
+                </select>
+            </div>
             <input id="ailw-kb-mot" class="ailw-input" value="${esc(profile.motivations)}" placeholder="Character's independent motivations" />
             <textarea id="ailw-kb-excl" class="ailw-textarea" rows="2" placeholder="STRICT Knowledge Exclusions (what ${esc(ch.name)} MUST NOT know)">${esc(profile.knowledgeExclusions)}</textarea>
-            <button type="button" class="ailw-btn ailw-btn-primary" id="ailw-save-kb">Save Knowledge Boundary</button>
+            <textarea id="ailw-kb-fanon" class="ailw-textarea" rows="2" placeholder="Optional notes: favorite fanon traits to keep, or flanderization to avoid">${esc(profile.canonVsFanon || '')}</textarea>
+            <button type="button" class="ailw-btn ailw-btn-primary" id="ailw-save-kb">Save Knowledge Boundary &amp; Blend</button>
         </div>`
                 : ''
         }
@@ -1246,11 +1254,13 @@ function renderWorldTab(body) {
     });
     if (profile) {
         body.querySelector('#ailw-save-kb').addEventListener('click', () => {
+            profile.canonFanonMode = body.querySelector('#ailw-kb-cfmode').value;
             profile.motivations = body.querySelector('#ailw-kb-mot').value.trim();
             profile.knowledgeExclusions = body.querySelector('#ailw-kb-excl').value.trim();
+            profile.canonVsFanon = body.querySelector('#ailw-kb-fanon').value.trim();
             saveSettings();
             refreshExtensionPrompt();
-            notify(`Saved boundary for ${ch.name}!`, 'success');
+            notify(`Saved boundary & Canon/Fanon blend for ${ch.name}!`, 'success');
         });
     }
     body.querySelector('#ailw-add-rumor').addEventListener('click', () => {
