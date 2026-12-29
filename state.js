@@ -19,6 +19,24 @@ export const WEB_AI_TARGETS = [
     { id: 'custom', label: 'Custom URL', url: '' },
 ];
 
+export const CANON_FANON_MODES = [
+    {
+        id: 'strict_canon',
+        label: 'Strict Canon',
+        rule: 'Follow official canon strictly; avoid unconfirmed fanon interpretations.',
+    },
+    {
+        id: 'balanced',
+        label: 'Balanced (Canon + Good Fanon)',
+        rule: 'Anchor in official canon while welcoming beloved, plausible fanon that enriches the character; avoid flat flanderization.',
+    },
+    {
+        id: 'fanon_rich',
+        label: 'Fanon-Rich',
+        rule: 'Freely blend official canon with popular community fanon, headcanons, and running jokes while keeping core depth (no one-note flanderization).',
+    },
+];
+
 export const DIRECTOR_PACING_CHIPS = [
     { id: 'slow_burn', label: 'Slow Burn & Subtext', text: 'Prioritize subtle body language, unspoken tension, and unhurried pacing over rushing conclusions.' },
     { id: 'raise_tension', label: 'Raise Tension', text: 'Escalate stakes or introduce a grounded complication without breaking realism.' },
@@ -197,6 +215,7 @@ export function getCharacterProfile(charKey, displayName = '') {
             name: displayName || charKey,
             motivations: '',
             knowledgeExclusions: '',
+            canonFanonMode: 'balanced',
             canonVsFanon: '',
             voiceDna: {
                 cadence: '',
@@ -213,6 +232,7 @@ export function getCharacterProfile(charKey, displayName = '') {
     } else {
         const p = s.characters[charKey];
         if (displayName && !p.name) p.name = displayName;
+        if (!p.canonFanonMode) p.canonFanonMode = 'balanced';
         if (!p.voiceDna) {
             p.voiceDna = {
                 cadence: '',
