@@ -1,0 +1,13 @@
+{
+  "display_name": "AI Studio Living World Bridge",
+  "loading_order": 95,
+  "requires": [],
+  "optional": [],
+  "dependencies": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "Autonomous RP Bridge",
+  "version": "2.0.0",
+  "homePage": "https://github.com/Yaxevo/st-aistudio-living-world",
+  "auto_update": true
+}
