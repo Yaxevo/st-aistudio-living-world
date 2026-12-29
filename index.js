@@ -31,7 +31,9 @@ import {
     makeId,
     MODULE_NAME,
     parseJsonLenient,
+    resolveWebAiTarget,
     saveSettings,
+    WEB_AI_TARGETS,
 } from './state.js';
 
 let lastCapturedPrompt = null;
@@ -81,10 +83,10 @@ async function copyToClipboard(text) {
     }
 }
 
-function openAIStudioWindow() {
-    const s = getSettings();
-    const url = (s.aiStudioUrl || 'https://aistudio.google.com/prompts/new_chat').trim();
-    window.open(url, 'aistudio_rp_bridge');
+function openTargetWebAI(task = 'rp', overrideId = null) {
+    const target = resolveWebAiTarget(task, overrideId);
+    window.open(target.url, target.windowName);
+    return target;
 }
 
 function getDraftTextareaValue() {
@@ -664,16 +666,17 @@ function renderQuickBar() {
     bar.style.display = 'flex';
 
     if (s.quickBarMode === 'mini') {
+        const rpTarget = resolveWebAiTarget('rp');
         bar.className = 'ailw-mini';
         bar.innerHTML = `
             <div class="ailw-qb-group">
-                <button type="button" class="ailw-btn ailw-btn-sm ailw-btn-primary" id="ailw-qb-copy" title="Copy prompt & open Google AI Studio">
-                    <i class="fa-solid fa-paper-plane"></i> AI Studio
+                <button type="button" class="ailw-btn ailw-btn-sm ailw-btn-primary" id="ailw-qb-copy" title="Copy prompt & open ${esc(rpTarget.label)}">
+                    <i class="fa-solid fa-paper-plane"></i> ${esc(rpTarget.label)}
                 </button>
-                <button type="button" class="ailw-btn ailw-btn-sm ailw-btn-emerald" id="ailw-qb-paste" title="Paste AI Studio reply into chat">
+                <button type="button" class="ailw-btn ailw-btn-sm ailw-btn-emerald" id="ailw-qb-paste" title="Paste Web AI reply into chat">
                     <i class="fa-solid fa-paste"></i> Paste
                 </button>
-                <button type="button" class="ailw-btn ailw-btn-sm" id="ailw-qb-open-hub" title="Open AI Studio Living World Hub">
+                <button type="button" class="ailw-btn ailw-btn-sm" id="ailw-qb-open-hub" title="Open Living World Bridge Hub">
                     <i class="fa-solid fa-earth-asia"></i> Hub ${showBadge ? `<span class="ailw-badge">${unsumm}</span>` : ''}
                 </button>
             </div>
@@ -685,10 +688,11 @@ function renderQuickBar() {
     }
 
     // Full bar mode
+    const rpTarget = resolveWebAiTarget('rp');
     bar.className = '';
     bar.innerHTML = `
         <div class="ailw-qb-group">
-            <button type="button" class="ailw-btn ailw-btn-primary" id="ailw-qb-copy"><i class="fa-solid fa-paper-plane"></i> Copy → AI Studio</button>
+            <button type="button" class="ailw-btn ailw-btn-primary" id="ailw-qb-copy"><i class="fa-solid fa-paper-plane"></i> Copy → ${esc(rpTarget.label)}</button>
             <button type="button" class="ailw-btn" id="ailw-qb-delta" title="Copy ONLY new turn + updates for ongoing AI Studio chat"><i class="fa-solid fa-bolt"></i> Delta</button>
             <button type="button" class="ailw-btn ailw-btn-emerald" id="ailw-qb-paste"><i class="fa-solid fa-paste"></i> Paste Reply</button>
         </div>
@@ -708,10 +712,11 @@ function renderQuickBar() {
 
 async function quickCopyFullAndOpen() {
     const built = buildAIStudioBridgePrompts(lastCapturedPrompt, getDraftTextareaValue());
+    const target = resolveWebAiTarget('rp');
     if (await copyToClipboard(built.fullCombinedPrompt)) {
         markSessionCopied();
-        notify(`Copied full prompt (~${built.fullTokens} tok, ${built.hiddenEventsProtected} secret(s) hidden)!`, 'success');
-        if (getSettings().autoOpenAIStudio) openAIStudioWindow();
+        notify(`Copied full prompt (~${built.fullTokens} tok) for ${target.label}!`, 'success');
+        if (getSettings().autoOpenAIStudio) openTargetWebAI('rp');
     } else {
         openModal('bridge');
     }
@@ -719,10 +724,11 @@ async function quickCopyFullAndOpen() {
 
 async function quickCopyDeltaAndOpen() {
     const built = buildAIStudioBridgePrompts(lastCapturedPrompt, getDraftTextareaValue());
+    const target = resolveWebAiTarget('rp');
     if (await copyToClipboard(built.deltaPrompt)) {
         markSessionCopied();
-        notify(`Copied Delta Turn (~${built.deltaTokens} tok) for your active AI Studio chat!`, 'success');
-        if (getSettings().autoOpenAIStudio) openAIStudioWindow();
+        notify(`Copied Delta Turn (~${built.deltaTokens} tok) for ${target.label}!`, 'success');
+        if (getSettings().autoOpenAIStudio) openTargetWebAI('rp');
     } else {
         openModal('bridge');
     }
@@ -736,7 +742,7 @@ function ensureModal() {
         <div id="ailw-modal" role="dialog" aria-modal="true">
             <div class="ailw-modal-header">
                 <div>
-                    <div class="ailw-modal-title">AI Studio Living World Bridge v2.0</div>
+                    <div class="ailw-modal-title">AI Studio &amp; Multi-AI Living World Bridge v2.1</div>
                     <div id="ailw-modal-subtitle" class="ailw-muted"></div>
                 </div>
                 <button type="button" class="ailw-btn ailw-btn-sm" id="ailw-modal-close"><i class="fa-solid fa-xmark"></i> Close</button>
@@ -819,7 +825,7 @@ function renderBridgeTab(body, focusPaste) {
 
         <div class="ailw-card">
             <div class="ailw-row" style="justify-content:space-between">
-                <h4>1. Copy Prompt → Google AI Studio</h4>
+                <h4>1. Copy Prompt → Any Web AI (Never Touches Your ST Custom Model)</h4>
                 <div class="ailw-row">
                     <span class="ailw-pill">Full ~${built.fullTokens} tok</span>
                     <span class="ailw-pill ailw-pill-ok">Delta ~${built.deltaTokens} tok</span>
@@ -827,8 +833,14 @@ function renderBridgeTab(body, focusPaste) {
                 </div>
             </div>
             <div class="ailw-row">
-                <button type="button" class="ailw-btn ailw-btn-primary grow" id="ailw-copy-full-open"><i class="fa-solid fa-paper-plane"></i> Copy Full &amp; Open AI Studio</button>
-                <button type="button" class="ailw-btn ailw-btn-emerald" id="ailw-copy-delta-open" title="Best for ongoing AI Studio chats — sends ONLY your latest turn & changes"><i class="fa-solid fa-bolt"></i> Copy Delta Turn</button>
+                <label class="ailw-muted">Target Web AI:</label>
+                <select id="ailw-rp-target-sel" class="ailw-select grow">
+                    ${WEB_AI_TARGETS.map((t) => `<option value="${esc(t.id)}" ${s.targetRp === t.id ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}
+                </select>
+            </div>
+            <div class="ailw-row">
+                <button type="button" class="ailw-btn ailw-btn-primary grow" id="ailw-copy-full-open"><i class="fa-solid fa-paper-plane"></i> Copy Full &amp; Open ${esc(resolveWebAiTarget('rp').label)}</button>
+                <button type="button" class="ailw-btn ailw-btn-emerald" id="ailw-copy-delta-open" title="Best for ongoing chats — sends ONLY your latest turn & changes"><i class="fa-solid fa-bolt"></i> Copy Delta Turn</button>
                 <button type="button" class="ailw-btn" id="ailw-copy-sys">System Only (~${built.systemTokens} tok)</button>
             </div>
             <details>
@@ -865,6 +877,13 @@ function renderBridgeTab(body, focusPaste) {
         s.directorOocNote = e.target.value;
         saveSettings();
         refreshExtensionPrompt();
+    });
+
+    body.querySelector('#ailw-rp-target-sel').addEventListener('change', (e) => {
+        s.targetRp = e.target.value;
+        saveSettings();
+        renderQuickBar();
+        renderModalTab();
     });
 
     body.querySelector('#ailw-copy-full-open').addEventListener('click', quickCopyFullAndOpen);
@@ -951,8 +970,8 @@ function renderDossierTab(body) {
 
     body.querySelector('#ailw-copy-res-prompt').addEventListener('click', async () => {
         await copyToClipboard(buildResearchDossierPrompt(body.querySelector('#ailw-res-mode').value, body.querySelector('#ailw-res-focus').value));
-        notify('Copied Dossier prompt! Drop media or enable Search in AI Studio.', 'success');
-        openAIStudioWindow();
+        notify('Copied Dossier prompt! Drop media or enable Search in your target Web AI.', 'success');
+        openTargetWebAI('media');
     });
     body.querySelector('#ailw-apply-dossier').addEventListener('click', async () => {
         if (await applyDossierJson(body.querySelector('#ailw-res-json').value, body.querySelector('#ailw-merge-card').checked)) {
@@ -961,16 +980,16 @@ function renderDossierTab(body) {
     });
     body.querySelector('#ailw-copy-voice').addEventListener('click', async () => {
         await copyToClipboard(buildVoiceDnaPrompt(body.querySelector('#ailw-voice-sample').value));
-        notify('Copied Voice DNA prompt → AI Studio!', 'success');
-        openAIStudioWindow();
+        notify(`Copied Voice DNA prompt → ${resolveWebAiTarget('media').label}!`, 'success');
+        openTargetWebAI('media');
     });
     body.querySelector('#ailw-apply-voice').addEventListener('click', () => {
         if (applyVoiceDnaJson(body.querySelector('#ailw-voice-json').value)) renderModalTab();
     });
     body.querySelector('#ailw-copy-audit').addEventListener('click', async () => {
         await copyToClipboard(buildDriftAuditPrompt(5));
-        notify('Copied Canon Drift Audit prompt → AI Studio!', 'success');
-        openAIStudioWindow();
+        notify(`Copied Canon Drift Audit prompt → ${resolveWebAiTarget('utility').label}!`, 'success');
+        openTargetWebAI('utility');
     });
     body.querySelector('#ailw-apply-audit').addEventListener('click', () => {
         if (applyDriftAuditJson(body.querySelector('#ailw-audit-json').value)) renderModalTab();
@@ -1070,8 +1089,8 @@ function renderSummaryTab(body) {
     body.querySelector('#ailw-copy-summ').addEventListener('click', async () => {
         const p = buildSummarizePrompt(Number(body.querySelector('#ailw-summ-count').value) || 12);
         await copyToClipboard(p.combined);
-        notify(`Copied summarize prompt (${p.messageCount} msgs)!`, 'success');
-        openAIStudioWindow();
+        notify(`Copied summarize prompt (${p.messageCount} msgs) → ${resolveWebAiTarget('utility').label}!`, 'success');
+        openTargetWebAI('utility');
     });
     if (hasOptApi) {
         body.querySelector('#ailw-run-summ-api').addEventListener('click', async () => {
@@ -1271,8 +1290,8 @@ function renderWorldTab(body) {
     body.querySelector('#ailw-copy-tick').addEventListener('click', async () => {
         const p = buildWorldTickPrompt(body.querySelector('#ailw-tick-time').value, body.querySelector('#ailw-tick-hint').value);
         await copyToClipboard(p.combined);
-        notify('Copied World Director tick prompt → AI Studio!', 'success');
-        openAIStudioWindow();
+        notify(`Copied World Director tick prompt → ${resolveWebAiTarget('utility').label}!`, 'success');
+        openTargetWebAI('utility');
     });
     if (hasOptApi) {
         body.querySelector('#ailw-run-tick-api').addEventListener('click', async () => {
@@ -1349,8 +1368,8 @@ function renderInterludesTab(body) {
         const who = body.querySelector('#ailw-int-who').value.trim();
         if (!who) return notify('Enter at least 1-2 NPC names.', 'warning');
         await copyToClipboard(buildInterludePrompt(who, body.querySelector('#ailw-int-premise').value));
-        notify('Copied Off-Screen Interlude prompt → AI Studio!', 'success');
-        openAIStudioWindow();
+        notify(`Copied Off-Screen Interlude prompt → ${resolveWebAiTarget('rp').label}!`, 'success');
+        openTargetWebAI('rp');
     });
     body.querySelector('#ailw-apply-int').addEventListener('click', () => {
         if (applyInterludeJson(body.querySelector('#ailw-int-json').value)) renderModalTab();
@@ -1359,8 +1378,8 @@ function renderInterludesTab(body) {
         const topic = body.querySelector('#ailw-news-topic').value.trim();
         if (!topic) return notify('Enter a topic to research.', 'warning');
         await copyToClipboard(buildNewsBriefingPrompt(topic, body.querySelector('#ailw-news-broadcast').checked));
-        notify('Copied News Briefing prompt — enable Google Search in AI Studio!', 'success');
-        openAIStudioWindow();
+        notify(`Copied News Briefing prompt → ${resolveWebAiTarget('research').label}!`, 'success');
+        openTargetWebAI('research');
     });
     body.querySelector('#ailw-apply-news').addEventListener('click', () => {
         if (applyNewsBriefingJson(body.querySelector('#ailw-news-json').value)) renderModalTab();
@@ -1415,15 +1434,33 @@ function renderSettingsTab(body) {
         </div>
 
         <div class="ailw-card">
-            <h4>Optional 1-Click Free-Tier API (Leave "None" for 100% \$0 AI Studio UI)</h4>
+            <h4>🌐 Per-Task Web AI Targets (Mix Any Free AI Web Chats)</h4>
+            <p class="ailw-muted">Pick your favorite Web AI per task (e.g., Google AI Studio for video/images, Perplexity for news, Claude/DeepSeek/ChatGPT for RP). Each opens in its own reusable tab and never disturbs SillyTavern's Custom Model.</p>
+            <div class="ailw-grid-2">
+                <div><label class="ailw-muted">RP Turns &amp; Interludes</label><select id="ailw-t-rp" class="ailw-select">${WEB_AI_TARGETS.map((t) => `<option value="${esc(t.id)}" ${s.targetRp === t.id ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></div>
+                <div><label class="ailw-muted">Images / Video / Voice DNA</label><select id="ailw-t-media" class="ailw-select">${WEB_AI_TARGETS.map((t) => `<option value="${esc(t.id)}" ${s.targetMedia === t.id ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></div>
+                <div><label class="ailw-muted">Live News &amp; Web Search</label><select id="ailw-t-res" class="ailw-select">${WEB_AI_TARGETS.map((t) => `<option value="${esc(t.id)}" ${s.targetResearch === t.id ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></div>
+                <div><label class="ailw-muted">Summary, Audits &amp; World Ticks</label><select id="ailw-t-util" class="ailw-select">${WEB_AI_TARGETS.map((t) => `<option value="${esc(t.id)}" ${s.targetUtility === t.id ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></div>
+            </div>
             <div class="ailw-row">
-                <select id="ailw-s-prov" class="ailw-select" style="width:165px">
-                    <option value="none" ${s.optionalApiProvider === 'none' ? 'selected' : ''}>None ($0 AI Studio UI)</option>
+                <label class="ailw-muted">Custom Web AI URL:</label>
+                <input id="ailw-s-customurl" class="ailw-input grow" value="${esc(s.customWebAiUrl)}" placeholder="https://..." />
+            </div>
+        </div>
+
+        <div class="ailw-card">
+            <h4>Optional 1-Click Utility API (Separate From SillyTavern's Custom Model)</h4>
+            <p class="ailw-muted">Leave "None" for 100% \$0 Web AI copy/paste, or add a separate free endpoint (Gemini / Groq / OpenRouter / Ollama) ONLY for background summaries &amp; world ticks.</p>
+            <div class="ailw-row">
+                <select id="ailw-s-prov" class="ailw-select" style="width:190px">
+                    <option value="none" ${s.optionalApiProvider === 'none' ? 'selected' : ''}>None ($0 Web AI UI)</option>
                     <option value="gemini" ${s.optionalApiProvider === 'gemini' ? 'selected' : ''}>Gemini Free Tier API</option>
                     <option value="groq" ${s.optionalApiProvider === 'groq' ? 'selected' : ''}>Groq Free Tier API</option>
+                    <option value="openai_compat" ${s.optionalApiProvider === 'openai_compat' ? 'selected' : ''}>Custom OpenAI-Compatible</option>
                 </select>
-                <input id="ailw-s-model" class="ailw-input grow" value="${esc(s.optionalApiModel)}" placeholder="Model (blank = default)" />
+                <input id="ailw-s-model" class="ailw-input grow" value="${esc(s.optionalApiModel)}" placeholder="Model ID (blank = default)" />
             </div>
+            <input id="ailw-s-baseurl" class="ailw-input" value="${esc(s.optionalApiBaseUrl || '')}" placeholder="Custom Base URL (only for Custom OpenAI-Compatible, e.g. https://openrouter.ai/api/v1)" />
             <input id="ailw-s-key" type="password" class="ailw-input" value="${esc(s.optionalApiKey)}" placeholder="Optional Free API Key" />
             <button type="button" class="ailw-btn ailw-btn-primary" id="ailw-s-save">Save All Settings</button>
         </div>
@@ -1457,7 +1494,13 @@ function renderSettingsTab(body) {
         s.autoCopyOnGenerate = body.querySelector('#ailw-s-autocopy').checked;
         s.autoOpenAIStudio = body.querySelector('#ailw-s-autoopen').checked;
         s.aiStudioUrl = body.querySelector('#ailw-s-url').value.trim() || 'https://aistudio.google.com/prompts/new_chat';
+        s.targetRp = body.querySelector('#ailw-t-rp').value;
+        s.targetMedia = body.querySelector('#ailw-t-media').value;
+        s.targetResearch = body.querySelector('#ailw-t-res').value;
+        s.targetUtility = body.querySelector('#ailw-t-util').value;
+        s.customWebAiUrl = body.querySelector('#ailw-s-customurl').value.trim();
         s.optionalApiProvider = body.querySelector('#ailw-s-prov').value;
+        s.optionalApiBaseUrl = body.querySelector('#ailw-s-baseurl').value.trim();
         s.optionalApiModel = body.querySelector('#ailw-s-model').value.trim();
         s.optionalApiKey = body.querySelector('#ailw-s-key').value.trim();
         saveSettings();
@@ -1607,7 +1650,7 @@ function registerHooks() {
                 if (await copyToClipboard(full)) {
                     markSessionCopied();
                     notify('Auto-copied exact SillyTavern prompt for Google AI Studio!', 'success');
-                    if (getSettings().autoOpenAIStudio) openAIStudioWindow();
+                    if (getSettings().autoOpenAIStudio) openTargetWebAI('rp');
                 }
             }
         });
@@ -1625,7 +1668,7 @@ function registerHooks() {
                 if (await copyToClipboard(String(eventData.prompt))) {
                     markSessionCopied();
                     notify('Auto-copied exact SillyTavern text prompt!', 'success');
-                    if (getSettings().autoOpenAIStudio) openAIStudioWindow();
+                    if (getSettings().autoOpenAIStudio) openTargetWebAI('rp');
                 }
             }
         });
