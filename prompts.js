@@ -12,6 +12,7 @@
  */
 
 import {
+    CANON_FANON_MODES,
     DIRECTOR_PACING_CHIPS,
     estimateTokens,
     filterEventsForCharacter,
@@ -91,7 +92,11 @@ export function buildLivingWorldInjection(recentQueryText = '') {
 
         const charLines = [`[CHARACTER CONTEXT: ${ch.name}]`];
         if (profile.motivations) charLines.push(`- Independent Motivations: ${profile.motivations}`);
-        if (profile.canonVsFanon) charLines.push(`- Canon vs. Fanon Safeguards: ${profile.canonVsFanon}`);
+        const cfMode =
+            CANON_FANON_MODES.find((m) => m.id === (profile.canonFanonMode || 'balanced')) ||
+            CANON_FANON_MODES[1];
+        charLines.push(`- Canon/Fanon Blend (${cfMode.label}): ${cfMode.rule}`);
+        if (profile.canonVsFanon) charLines.push(`- Character Notes (Canon & Liked Fanon): ${profile.canonVsFanon}`);
 
         if (s.injectVoiceDna && profile.voiceDna) {
             const v = profile.voiceDna;
@@ -293,20 +298,28 @@ export function buildResearchDossierPrompt(mode = 'all', focusNotes = '') {
     const active = getActiveCharacterInfo();
     const charName = active?.primaryChar?.name || active?.name || 'this character';
     const existingDesc = active?.primaryChar?.data?.description || active?.primaryChar?.description || '';
+    const profile = active?.primaryChar
+        ? getCharacterProfile(getCharacterKey(active.primaryChar), charName)
+        : null;
+    const cfMode =
+        CANON_FANON_MODES.find((m) => m.id === (profile?.canonFanonMode || 'balanced')) ||
+        CANON_FANON_MODES[1];
 
     const modeInstructions = {
         image: 'Inspect the attached official artwork/sprites. Separate strictly visible physical details from cautious inferences.',
         video: 'Inspect the attached video/animation clip(s) (visuals + audio). Capture movement habits, gestures, micro-expressions, and vocal cadence.',
-        web: 'Use Google Search grounding to gather verified, up-to-date canon lore, official personality traits, dialogue quotes, and recent fandom updates.',
-        all: 'Combine attached image/video analysis with live Google Search grounding to construct a verified, canon-faithful character dossier.',
+        web: 'Use Google Search grounding to gather verified, up-to-date canon lore, official personality traits, dialogue quotes, and notable community interpretations.',
+        all: 'Combine attached image/video analysis with live Google Search grounding to construct a rich, accurate character dossier.',
     };
 
     return (
         `Build a verified Character Accuracy Dossier for "${charName}" to import into SillyTavern.\n` +
         `TASK: ${modeInstructions[mode] || modeInstructions.all}\n` +
+        `CANON/FANON BLEND: ${cfMode.label} — ${cfMode.rule}\n` +
         (focusNotes.trim() ? `FOCUS: ${focusNotes.trim()}\n` : '') +
         (existingDesc ? `\nCURRENT CARD CONTEXT:\n${existingDesc.slice(0, 900)}\n` : '') +
-        `\nSAFEGUARD: Strictly separate DIRECT OBSERVATIONS from INFERRED PERSONALITY TRAITS, and call out common fanon stereotypes to avoid.\n\n` +
+        `\nSAFEGUARD: Strictly separate DIRECT OBSERVATIONS from INFERRED PERSONALITY TRAITS. ` +
+        `Distinguish official canon from enriching community fanon (keep the good fanon that adds depth; flag only flat flanderization).\n\n` +
         `Return ONLY valid JSON:\n` +
         `{\n` +
         `  "media_type": "${mode}",\n` +
@@ -359,11 +372,15 @@ export function buildDriftAuditPrompt(replyCount = 5) {
         .map((m, i) => `Reply ${i + 1}: ${m.mes || ''}`)
         .join('\n\n');
 
+    const cfMode =
+        CANON_FANON_MODES.find((m) => m.id === (profile?.canonFanonMode || 'balanced')) ||
+        CANON_FANON_MODES[1];
     return (
-        `You are a strict Roleplay Canon Fidelity & Voice Drift Auditor for "${charName}".\n` +
-        `Compare the recent RP replies below against the character's canon profile, visual dossier, and knowledge boundaries.\n\n` +
+        `You are a Roleplay Character Fidelity & Voice Drift Auditor for "${charName}".\n` +
+        `CANON/FANON BLEND MODE: ${cfMode.label} — ${cfMode.rule}\n` +
+        `Compare the recent RP replies below against the character's dossier, selected Canon/Fanon blend, and knowledge boundaries. Flag flat flanderization or generic AI tone, NOT enriching fanon allowed by the blend mode.\n\n` +
         `CANON PROFILE: ${(ch?.description || ch?.personality || 'Use official canon + search if needed').slice(0, 800)}\n` +
-        `CANON VS FANON SAFEGUARDS: ${profile?.canonVsFanon || 'Avoid flanderization or generic helpful-assistant tone.'}\n` +
+        `CHARACTER NOTES (CANON & FANON): ${profile?.canonVsFanon || 'Avoid flat flanderization or generic helpful-assistant tone.'}\n` +
         `KNOWLEDGE EXCLUSIONS: ${profile?.knowledgeExclusions || 'None specified'}\n\n` +
         `RECENT RP REPLIES:\n${recentCharMsgs || '(No character replies in chat yet.)'}\n\n` +
         `Return ONLY valid JSON:\n` +
