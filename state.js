@@ -6,6 +6,19 @@
 export const MODULE_NAME = 'ai_studio_living_world';
 export const EXTENSION_PROMPT_KEY = 'ai_studio_living_world_injection';
 
+export const WEB_AI_TARGETS = [
+    { id: 'aistudio', label: 'Google AI Studio', url: 'https://aistudio.google.com/prompts/new_chat' },
+    { id: 'gemini', label: 'Gemini Web', url: 'https://gemini.google.com/app' },
+    { id: 'claude', label: 'Claude', url: 'https://claude.ai/new' },
+    { id: 'chatgpt', label: 'ChatGPT', url: 'https://chatgpt.com/' },
+    { id: 'deepseek', label: 'DeepSeek', url: 'https://chat.deepseek.com/' },
+    { id: 'grok', label: 'Grok', url: 'https://grok.com/' },
+    { id: 'perplexity', label: 'Perplexity', url: 'https://www.perplexity.ai/' },
+    { id: 'qwen', label: 'Qwen Chat', url: 'https://chat.qwen.ai/' },
+    { id: 'mistral', label: 'Mistral Le Chat', url: 'https://chat.mistral.ai/chat' },
+    { id: 'custom', label: 'Custom URL', url: '' },
+];
+
 export const DIRECTOR_PACING_CHIPS = [
     { id: 'slow_burn', label: 'Slow Burn & Subtext', text: 'Prioritize subtle body language, unspoken tension, and unhurried pacing over rushing conclusions.' },
     { id: 'raise_tension', label: 'Raise Tension', text: 'Escalate stakes or introduce a grounded complication without breaking realism.' },
@@ -36,18 +49,24 @@ export const DEFAULT_SETTINGS = {
     emitMessageReceivedOnInject: true,
     smartCleanReply: true,
     requestHudFooter: false,
-    // Prompt Copier & Google AI Studio settings
+    // Prompt Copier & Multi-AI Web Target settings
     autoCopyOnGenerate: false,
     autoOpenAIStudio: true,
     aiStudioUrl: 'https://aistudio.google.com/prompts/new_chat',
+    targetRp: 'aistudio',
+    targetMedia: 'aistudio',
+    targetResearch: 'aistudio',
+    targetUtility: 'aistudio',
+    customWebAiUrl: '',
     maxRecentMessages: 24,
     summarizeThreshold: 8,
     injectionDepth: 1,
     // Director steering (ephemeral per-turn options persisted cleanly)
     activePacingChips: ['canon_strict', 'living_world'],
     directorOocNote: '',
-    // Optional free-tier API (completely optional — 100% works at $0 via AI Studio Web UI)
-    optionalApiProvider: 'none', // 'none' | 'gemini' | 'groq'
+    // Optional free-tier API (completely separate from SillyTavern's own Custom Model!)
+    optionalApiProvider: 'none', // 'none' | 'gemini' | 'groq' | 'openai_compat'
+    optionalApiBaseUrl: '',
     optionalApiKey: '',
     optionalApiModel: '',
     // Delta tracking for long Google AI Studio threads
@@ -369,12 +388,39 @@ export function makeId(prefix = 'id') {
     return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
+export function resolveWebAiTarget(task = 'rp', overrideId = null) {
+    const s = getSettings();
+    const taskMap = {
+        rp: s.targetRp || 'aistudio',
+        media: s.targetMedia || 'aistudio',
+        research: s.targetResearch || 'aistudio',
+        utility: s.targetUtility || 'aistudio',
+    };
+    const chosenId = overrideId || taskMap[task] || 'aistudio';
+    const preset = WEB_AI_TARGETS.find((t) => t.id === chosenId) || WEB_AI_TARGETS[0];
+    let url = preset.url;
+    if (preset.id === 'aistudio' && (s.aiStudioUrl || '').trim()) {
+        url = s.aiStudioUrl.trim();
+    } else if (preset.id === 'custom') {
+        url = (s.customWebAiUrl || s.aiStudioUrl || 'https://aistudio.google.com/prompts/new_chat').trim();
+    }
+    return {
+        id: preset.id,
+        label: preset.label,
+        url,
+        windowName: `ailw_target_${preset.id}`,
+    };
+}
+
 export async function callOptionalFreeApi(systemPrompt, userPrompt) {
     const s = getSettings();
     const provider = s.optionalApiProvider;
     const key = (s.optionalApiKey || '').trim();
-    if (!provider || provider === 'none' || !key) {
-        throw new Error('No optional API key configured — use the $0 Google AI Studio Copy/Paste workflow!');
+    if (!provider || provider === 'none') {
+        throw new Error('No optional API configured — use the $0 Copy -> Web AI workflow!');
+    }
+    if (provider !== 'openai_compat' && !key) {
+        throw new Error('Add an optional free-tier API key in Coexistence & Sync, or use Copy -> Web AI.');
     }
 
     if (provider === 'gemini') {
@@ -396,23 +442,31 @@ export async function callOptionalFreeApi(systemPrompt, userPrompt) {
         return (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
     }
 
-    if (provider === 'groq') {
-        const model = (s.optionalApiModel || 'llama-3.3-70b-versatile').trim();
-        const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-            body: JSON.stringify({
-                model,
-                temperature: 0.3,
-                response_format: { type: 'json_object' },
-                messages: [
-                    { role: 'system', content: systemPrompt },
-                    { role: 'user', content: userPrompt },
-                ],
-            }),
-        });
+    if (provider === 'groq' || provider === 'openai_compat') {
+        const isGroq = provider === 'groq';
+        const baseUrl = isGroq
+            ? 'https://api.groq.com/openai/v1/chat/completions'
+            : (() => {
+                  const raw = (s.optionalApiBaseUrl || '').trim().replace(/\/+$/, '');
+                  if (!raw) throw new Error('Set Optional Custom Base URL (e.g., https://openrouter.ai/api/v1)');
+                  return raw.endsWith('/chat/completions') ? raw : `${raw}/chat/completions`;
+              })();
+        const model = (s.optionalApiModel || (isGroq ? 'llama-3.3-70b-versatile' : '')).trim();
+        if (!model) throw new Error('Set Optional Model ID for your custom OpenAI-compatible endpoint.');
+        const headers = { 'Content-Type': 'application/json' };
+        if (key) headers.Authorization = `Bearer ${key}`;
+        const body = {
+            model,
+            temperature: 0.3,
+            messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userPrompt },
+            ],
+        };
+        if (isGroq) body.response_format = { type: 'json_object' };
+        const resp = await fetch(baseUrl, { method: 'POST', headers, body: JSON.stringify(body) });
         if (!resp.ok) {
-            throw new Error(`Groq API HTTP ${resp.status}: ${(await resp.text()).slice(0, 220)}`);
+            throw new Error(`${provider} HTTP ${resp.status}: ${(await resp.text()).slice(0, 220)}`);
         }
         const data = await resp.json();
         return data?.choices?.[0]?.message?.content || '';
